@@ -1,6 +1,6 @@
 import {createClient} from './vendor/auth.js'
 import {day,ranges,safeUrl,hosts} from './core.mjs'
-import {startQuiz} from './quiz.mjs'
+import {startQuiz} from './quiz.mjs?v=readers6'
 const sb=createClient('https://rxzqlopkrlftbkzxrqmd.supabase.co','sb_publishable_bclbp7IfVuBQpzEFB-yJ5w_LhzyO0yo',{auth:{flowType:'pkce',storageKey:'reading-family-v1'}})
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -9,22 +9,28 @@ const paw='<svg class="paw" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="
 let month=day(new Date()).slice(0,7),issues=[],records={},active=null,chain=Promise.resolve(),sessionId=null,cleanup=()=>{},serial=0
 const pending=new Map()
 const readers=$('#readers')
-const profileStore='reading:selected-reader:v1'
+const names={dad:'아빠',mom:'엄마',child:'연서'}
 const newLibrary=()=>({dad:{},mom:{},child:{}})
-let library=newLibrary(),profile='child',generation=0
+let library=newLibrary(),profile='child',parentRole=null,generation=0
+const profileStore=()=>'reading:selected-reader:v2:'+parentRole
 function selectProfile(id){
- profile=id
+ profile=id===parentRole?id:'child'
  records=library[profile]
- for(const b of readers.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.reader===profile))
+ const next=profile==='child'?parentRole:'child'
+ $('#parentLabel').textContent=names[parentRole]
+ $('#parentLabel').classList.toggle('selected',profile===parentRole)
+ $('#childLabel').classList.toggle('selected',profile==='child')
+ readers.setAttribute('aria-label','현재 '+names[profile]+', '+names[next]+'로 전환')
+ readers.title=names[next]+'로 전환'
 }
-readers.onclick=e=>{
- const next=e.target.closest('[data-reader]')?.dataset.reader
- if(!sessionId||!next||next===profile||!Object.hasOwn(library,next))return
+readers.onclick=()=>{
+ if(!sessionId||!parentRole)return
+ const next=profile==='child'?parentRole:'child'
  // A switch must never implicitly open an article in the next person's name.
  cleanup();cleanup=()=>{};closeWord();serial++
  history.replaceState(null,'',location.pathname)
  selectProfile(next)
- try{localStorage.setItem(profileStore,next)}catch{}
+ try{localStorage.setItem(profileStore(),next)}catch{}
  route()
 }
 const dateText=s=>s.split('-').join('. ')
@@ -33,11 +39,11 @@ function notify(message,act){
  if(act){const b=document.createElement('button');b.textContent='다시 시도';b.onclick=act;notice.append(b)}
 }
 function reset(){
- serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
+ serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;parentRole=null;home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
  home.hidden=article.hidden=$('#account').hidden=true;$('#login').hidden=false;notify('')
 }
 async function leave(){
- try{localStorage.removeItem(profileStore)}catch{}
+ try{localStorage.removeItem(profileStore())}catch{}
  reset();$('#google').hidden=false;$('#message').textContent='가족 계정으로 로그인해 주세요.'
  await sb.auth.signOut({scope:'local'});history.replaceState(null,'',location.pathname)
 }
@@ -59,12 +65,14 @@ async function init(){
  if(location.search||location.hash.includes('error='))history.replaceState(null,'',location.pathname)
  if(!data.session){$('#message').textContent=failed?'로그인이 취소됐어요. 다시 시도해 주세요.':'가족 계정으로 로그인해 주세요.';$('#google').hidden=false;return}
  sessionId=data.session.user.id
- const access=await sb.from('reading_access').select('uid').eq('uid',sessionId)
+ const access=await sb.from('reading_access').select('uid,parent_profile').eq('uid',sessionId)
  if(access.error)throw access.error
  if(access.data.length!==1){await leave();$('#message').textContent='등록된 가족 계정으로만 읽을 수 있어요.';return}
+ parentRole=access.data[0].parent_profile
+ if(!['dad','mom'].includes(parentRole))throw Error('profile')
  let preferred
- try{preferred=localStorage.getItem(profileStore)}catch{}
- selectProfile(Object.hasOwn(library,preferred)?preferred:'child')
+ try{preferred=localStorage.getItem(profileStore())}catch{}
+ selectProfile(preferred)
  await refresh()
  readers.hidden=false
  $('#login').hidden=true;$('#account').hidden=false
@@ -73,17 +81,18 @@ async function init(){
 }
 async function refresh(){
  const who=sessionId,version=generation
- const [a,b,c]=await Promise.all([sb.from('reading_issues').select('id,title,reported,available,outlet'),sb.from('reading_progress').select('*'),sb.from('reading_parent_progress').select('*')])
+ const [a,b,c]=await Promise.all([sb.from('reading_issues').select('id,title,reported,available,outlet'),sb.from('reading_progress').select('*'),sb.from('reading_parent_progress').select('*').eq('profile',parentRole)])
  if(!who||who!==sessionId||a.error||b.error||c.error)throw Error('load')
  if(version!==generation)return
  issues=a.data
  const fresh=newLibrary()
  for(const row of b.data)fresh.child[row.issue]=row
- for(const row of c.data)fresh[row.profile][row.issue]=row
+ for(const row of c.data)if(row.profile===parentRole)fresh[parentRole][row.issue]=row
  for(const {reader,id} of pending.values())fresh[reader][id]=library[reader][id]
  library=fresh;records=library[profile]
 }
 function queue(id,state,reader=profile){
+ if(reader!=='child'&&reader!==parentRole)return
  const who=sessionId,copy=structuredClone(state),key=reader+':'+id
  const job={reader,id,state:copy}
  generation++
@@ -103,7 +112,6 @@ function queue(id,state,reader=profile){
  if(!pending.size)notify('')
  if(reader!==profile)return
  if(active===null)renderShelf()
- if(active===id&&data.finished_at&&$('#saved'))$('#saved').textContent='발도장을 찍었어요.'
  }catch{if(sessionId===who&&pending.get(key)===job)notify('아직 저장하지 못했어요. 창을 닫기 전에 다시 시도해 주세요.',retry)}
  }
  chain=chain.then(save,save)
@@ -163,7 +171,7 @@ function renderBody(story,d){
 }
 function showArticle(r){
  const d=r.data,rec=records[r.id],state=structuredClone(rec?.state||{step:0,p:0,answers:[]})
- article.innerHTML=`<div class="tools"><span>제${r.id}호 · <span class="word">초록색 낱말</span>을 눌러 보세요</span><button id="size">글자 크게</button></div><h1>${escape(r.title)}</h1>
+ article.innerHTML=`<div class="tools"><span>제${r.id}호</span><button id="size">글자 크게</button></div><h1>${escape(r.title)}</h1>
  <div class="byline"><span>${escape(r.outlet)}${d.author?' · '+escape(d.author):''}　${dateText(r.reported)}</span></div>
  <div class="story"></div><section class="related" hidden></section><section class="quiz" id="quiz"></section>`
  const story=$('.story')
@@ -177,7 +185,7 @@ function showArticle(r){
  if(related.length){
   const section=$('.related')
   section.hidden=false
-  section.innerHTML='<div class="row"><i class="cat news"></i><h2>훈제와 더 읽어 봐요</h2></div>'
+  section.innerHTML='<div class="row"><i class="cat news"></i><h2>더 읽어보기</h2></div>'
   for(const x of related){
    const details=document.createElement('details')
    const isOriginal=x.kind==='original'
@@ -198,7 +206,7 @@ function showArticle(r){
  }
  const readingAs=profile
  const save=()=>{if(!rec?.finished_at)queue(r.id,state,readingAs)}
- const stop=startQuiz({root:$('#quiz'),d,state,save,escape,paw,goHome,saved:!!rec?.finished_at})
+ const stop=startQuiz({root:$('#quiz'),d,state,save,escape,paw,goHome})
  if(!rec)save()
  const ps=[...story.querySelectorAll('p')]
  let wait
