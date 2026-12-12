@@ -4,11 +4,17 @@
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f8f1e1">
 <title>연서일보</title>
-<link rel="stylesheet" href="./style.css">
-<script type="module" src="./app.mjs"></script></head>
+<link rel="stylesheet" href="./style.css?v=family4">
+<script type="module" src="./app.mjs?v=family4"></script></head>
 <body>
 <main>
-<header><button id="home" aria-label="연서일보 첫 화면"><span class="seal" aria-hidden="true">日</span>연서일보</button>
+<header>
+<div id="readers" role="group" aria-label="읽는 사람 선택" hidden>
+<button data-reader="dad" aria-pressed="false">아빠</button>
+<button data-reader="mom" aria-pressed="false">엄마</button>
+<button data-reader="child" aria-pressed="true">연서</button>
+</div>
+<button id="home" aria-label="연서일보 첫 화면"><span class="seal" aria-hidden="true">日</span>연서일보</button>
 <div id="account" hidden><button id="back" hidden>목록으로</button><button id="logout">로그아웃</button></div></header>
 <div id="notice" role="status" hidden></div>
 <section id="login"><div class="friends"><i class="cat news"></i><i class="cat wave"></i></div>

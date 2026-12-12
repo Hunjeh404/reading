@@ -30,10 +30,13 @@ export function validate(row){
  ok(Number.isInteger(row.id)&&row.id>0&&str(row.title)&&str(row.outlet)&&date(row.reported)&&date(row.available)&&safeUrl(d.url),'출처 확인')
  ok(d.paragraphs.length&&d.paragraphs.every(str),'원문 누락')
  const ref=i=>Number.isInteger(i)&&i>=1&&i<=d.paragraphs.length
- for(const t of d.terms)ok(ref(t.p)&&str(t.word)&&str(t.meaning)&&Number.isInteger(t.n??1)&&(t.n??1)>0,'낱말 확인')
- d.paragraphs.forEach((_,i)=>ranges(d,i).forEach((t,j,a)=>ok(!j||t.start>=a[j-1].end,'낱말 겹침')))
+ for(const source of [d,...d.related]){
+  ok(source.paragraphs?.length&&source.paragraphs.every(str)&&Array.isArray(source.terms),'본문과 어휘 필수')
+  for(const t of source.terms)ok(Number.isInteger(t.p)&&t.p>=1&&t.p<=source.paragraphs.length&&str(t.word)&&str(t.meaning)&&Number.isInteger(t.n??1)&&(t.n??1)>0,'낱말 확인')
+  source.paragraphs.forEach((_,i)=>ranges(source,i).forEach((t,j,a)=>ok(!j||t.start>=a[j-1].end,'낱말 겹침')))
+ }
  ok(d.related.length<=3&&new Set(d.related.map(r=>r.url)).size===d.related.length,'관련 기사 중복')
- for(const r of d.related)ok(hosts[r.outlet]&&safeUrl(r.url,hosts[r.outlet])&&r.url!==d.url&&str(r.title)&&str(r.reason)&&date(r.date),'관련 기사 확인')
+ for(const r of d.related)ok(['original','context'].includes(r.kind)&&hosts[r.outlet]&&safeUrl(r.url,hosts[r.outlet])&&r.url!==d.url&&str(r.title)&&str(r.reason)&&date(r.date),'관련 기사 확인')
  ok(d.questions.length===2&&d.questions[0].type!==d.questions[1].type&&d.questions.some(q=>![13,14,15,16].includes(q.type)),'두 문제 구성 확인')
  for(const q of d.questions){
   ok(Number.isInteger(q.type)&&types[q.type]&&str(q.prompt)&&str(q.hint)&&str(q.why)&&q.proof.length&&q.proof.every(ref),'문항 정보 확인')

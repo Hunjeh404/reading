@@ -8,16 +8,36 @@ const home=$('#shelf'),article=$('article'),notice=$('#notice'),pop=$('#definiti
 const paw='<svg class="paw" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="6" cy="17" rx="4" ry="5.5"/><ellipse cx="15" cy="9" rx="4" ry="6"/><ellipse cx="25" cy="9" rx="4" ry="6"/><ellipse cx="34" cy="17" rx="4" ry="5.5"/><path d="M20 16C14 16 5 27 8 33S16 34 20 34 30 39 32 33 26 16 20 16"/></svg>'
 let month=day(new Date()).slice(0,7),issues=[],records={},active=null,chain=Promise.resolve(),sessionId=null,cleanup=()=>{},serial=0
 const pending=new Map()
+const readers=$('#readers')
+const profileStore='reading:selected-reader:v1'
+const newLibrary=()=>({dad:{},mom:{},child:{}})
+let library=newLibrary(),profile='child',generation=0
+function selectProfile(id){
+ profile=id
+ records=library[profile]
+ for(const b of readers.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.reader===profile))
+}
+readers.onclick=e=>{
+ const next=e.target.closest('[data-reader]')?.dataset.reader
+ if(!sessionId||!next||next===profile||!Object.hasOwn(library,next))return
+ // A switch must never implicitly open an article in the next person's name.
+ cleanup();cleanup=()=>{};closeWord();serial++
+ history.replaceState(null,'',location.pathname)
+ selectProfile(next)
+ try{localStorage.setItem(profileStore,next)}catch{}
+ route()
+}
 const dateText=s=>s.split('-').join('. ')
 function notify(message,act){
  notice.textContent=message;notice.hidden=!message
  if(act){const b=document.createElement('button');b.textContent='다시 시도';b.onclick=act;notice.append(b)}
 }
 function reset(){
- serial++;cleanup();closeWord();pending.clear();home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
+ serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
  home.hidden=article.hidden=$('#account').hidden=true;$('#login').hidden=false;notify('')
 }
 async function leave(){
+ try{localStorage.removeItem(profileStore)}catch{}
  reset();$('#google').hidden=false;$('#message').textContent='가족 계정으로 로그인해 주세요.'
  await sb.auth.signOut({scope:'local'});history.replaceState(null,'',location.pathname)
 }
@@ -42,36 +62,53 @@ async function init(){
  const access=await sb.from('reading_access').select('uid').eq('uid',sessionId)
  if(access.error)throw access.error
  if(access.data.length!==1){await leave();$('#message').textContent='등록된 가족 계정으로만 읽을 수 있어요.';return}
+ let preferred
+ try{preferred=localStorage.getItem(profileStore)}catch{}
+ selectProfile(Object.hasOwn(library,preferred)?preferred:'child')
  await refresh()
+ readers.hidden=false
  $('#login').hidden=true;$('#account').hidden=false
  route()
  }catch{reset();$('#message').textContent='신문을 불러오지 못했어요. 연결을 확인해 주세요.';$('#retry').hidden=$('#google').hidden=false}
 }
 async function refresh(){
- const who=sessionId
- const [a,b]=await Promise.all([sb.from('reading_issues').select('id,title,reported,available,outlet'),sb.from('reading_progress').select('*')])
- if(!who||who!==sessionId||a.error||b.error)throw Error('load')
- issues=a.data;const synced=Object.fromEntries(b.data.map(r=>[r.issue,r]))
- for(const id of pending.keys())synced[id]=records[id]
- records=synced
+ const who=sessionId,version=generation
+ const [a,b,c]=await Promise.all([sb.from('reading_issues').select('id,title,reported,available,outlet'),sb.from('reading_progress').select('*'),sb.from('reading_parent_progress').select('*')])
+ if(!who||who!==sessionId||a.error||b.error||c.error)throw Error('load')
+ if(version!==generation)return
+ issues=a.data
+ const fresh=newLibrary()
+ for(const row of b.data)fresh.child[row.issue]=row
+ for(const row of c.data)fresh[row.profile][row.issue]=row
+ for(const {reader,id} of pending.values())fresh[reader][id]=library[reader][id]
+ library=fresh;records=library[profile]
 }
-function queue(id,state){
- const who=sessionId,copy=structuredClone(state)
- records[id]={...records[id],issue:id,state:copy};pending.set(id,copy)
+function queue(id,state,reader=profile){
+ const who=sessionId,copy=structuredClone(state),key=reader+':'+id
+ const job={reader,id,state:copy}
+ generation++
+ library[reader][id]={...library[reader][id],issue:id,state:copy}
+ pending.set(key,job)
  async function save(){
- if(sessionId!==who||pending.get(id)!==copy)return
+ if(sessionId!==who||pending.get(key)!==job)return
  try{
- const {data,error}=await sb.from('reading_progress').upsert({issue:id,state:copy},{onConflict:'issue'}).select().single()
+ const child=reader==='child'
+ const payload={issue:id,state:copy}
+ if(!child)payload.profile=reader
+ const {data,error}=await sb.from(child?'reading_progress':'reading_parent_progress')
+   .upsert(payload,{onConflict:child?'issue':'profile,issue'}).select().single()
  if(error)throw error
- if(who!==sessionId||pending.get(id)!==copy)return
- pending.delete(id);records[id]=data;if(!pending.size)notify('')
+ if(who!==sessionId||pending.get(key)!==job)return
+ pending.delete(key);generation++;library[reader][id]=data
+ if(!pending.size)notify('')
+ if(reader!==profile)return
  if(active===null)renderShelf()
  if(active===id&&data.finished_at&&$('#saved'))$('#saved').textContent='발도장을 찍었어요.'
- }catch{if(sessionId===who)notify('아직 저장하지 못했어요. 창을 닫기 전에 다시 시도해 주세요.',retry)}
+ }catch{if(sessionId===who&&pending.get(key)===job)notify('아직 저장하지 못했어요. 창을 닫기 전에 다시 시도해 주세요.',retry)}
  }
  chain=chain.then(save,save)
 }
-function retry(){for(const [id,state] of pending)queue(id,state)}
+function retry(){for(const job of [...pending.values()])queue(job.id,job.state,job.reader)}
 window.addEventListener('online',retry)
 window.addEventListener('beforeunload',e=>{if(pending.size){e.preventDefault();e.returnValue=true}})
 sb.auth.onAuthStateChange((event,s)=>{if(sessionId&&(event==='SIGNED_OUT'||s?.user.id!==sessionId)){reset();location.reload()}})
@@ -112,12 +149,7 @@ pop.onpointerenter=()=>clearTimeout(timer);pop.onpointerleave=delay
 document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target)&&!e.target.closest('.word'))closeWord()})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWord()})
 window.addEventListener('resize',place);window.addEventListener('scroll',place,{passive:true})
-function showArticle(r){
- const d=r.data,rec=records[r.id],state=structuredClone(rec?.state||{step:0,p:0,answers:[]})
- article.innerHTML=`<div class="tools"><span>제${r.id}호 · <span class="word">초록색 낱말</span>을 눌러 보세요</span><button id="size">글자 크게</button></div><h1>${escape(r.title)}</h1>
- <div class="byline"><span>${escape(r.outlet)} · ${escape(d.author||'')}　${dateText(r.reported)}</span>${safeUrl(d.url)?'<a href="'+escape(d.url)+'" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>':''}</div>
- <div class="story"></div><section class="related" hidden></section><section class="quiz" id="quiz"></section>`
- const story=$('.story')
+function renderBody(story,d){
  d.paragraphs.forEach((txt,i)=>{
  let cursor=0;const p=document.createElement('p')
  for(const t of ranges(d,i)){
@@ -128,13 +160,47 @@ function showArticle(r){
  }
  p.append(txt.slice(cursor));story.append(p)
  })
- $('#size').onclick=()=>{$('#size').textContent=story.classList.toggle('big')?'글자 작게':'글자 크게'}
- const related=d.related.filter(x=>hosts[x.outlet]&&safeUrl(x.url,hosts[x.outlet]))
- if(related.length){$('.related').hidden=false;$('.related').innerHTML='<div class="row"><i class="cat news"></i><h2>훈제와 더 읽어 봐요</h2></div>'+related.map(x=>`<a href="${escape(x.url)}" target="_blank" rel="noopener noreferrer"><small>${escape(x.outlet)} · ${escape(x.date)}</small><b>${escape(x.title)} ↗</b><p>${escape(x.reason)}</p></a>`).join('')}
- const save=()=>{if(!rec?.finished_at)queue(r.id,state)}
+}
+function showArticle(r){
+ const d=r.data,rec=records[r.id],state=structuredClone(rec?.state||{step:0,p:0,answers:[]})
+ article.innerHTML=`<div class="tools"><span>제${r.id}호 · <span class="word">초록색 낱말</span>을 눌러 보세요</span><button id="size">글자 크게</button></div><h1>${escape(r.title)}</h1>
+ <div class="byline"><span>${escape(r.outlet)}${d.author?' · '+escape(d.author):''}　${dateText(r.reported)}</span></div>
+ <div class="story"></div><section class="related" hidden></section><section class="quiz" id="quiz"></section>`
+ const story=$('.story')
+ renderBody(story,d)
+ $('#size').onclick=()=>{
+  const big=story.classList.toggle('big')
+  all('.extra-body').forEach(body=>body.classList.toggle('big',big))
+  $('#size').textContent=big?'글자 작게':'글자 크게'
+ }
+ const related=d.related.filter(x=>hosts[x.outlet]&&safeUrl(x.url,hosts[x.outlet])&&x.paragraphs?.length)
+ if(related.length){
+  const section=$('.related')
+  section.hidden=false
+  section.innerHTML='<div class="row"><i class="cat news"></i><h2>훈제와 더 읽어 봐요</h2></div>'
+  for(const x of related){
+   const details=document.createElement('details')
+   const isOriginal=x.kind==='original'
+   details.innerHTML=`<summary><small>${escape(x.outlet)} · ${dateText(x.date)}　${isOriginal?'관련 기사':'배경 해설'}</small>
+   <b>${escape(x.title)}</b><span class="reason">${escape(x.reason)}</span>
+   <span class="chevron" aria-hidden="true"></span></summary>
+   <div class="more"><div class="byline">${isOriginal?'':'참고 기사 · '}${escape(x.outlet)}${x.author?' '+escape(x.author):''}　${dateText(x.date)}</div>
+   <div class="story extra-body"></div><button class="fold jump">접기 ↑</button></div>`
+   renderBody(details.querySelector('.story'),x)
+   details.addEventListener('toggle',()=>{if(!details.open&&details.contains(term))closeWord()})
+   details.querySelector('.fold').onclick=()=>{
+    details.open=false
+    details.querySelector('summary').focus({preventScroll:true})
+    details.scrollIntoView({block:'start'})
+   }
+   section.append(details)
+  }
+ }
+ const readingAs=profile
+ const save=()=>{if(!rec?.finished_at)queue(r.id,state,readingAs)}
  const stop=startQuiz({root:$('#quiz'),d,state,save,escape,paw,goHome,saved:!!rec?.finished_at})
  if(!rec)save()
- const ps=all('.story p')
+ const ps=[...story.querySelectorAll('p')]
  let wait
  function progress(){clearTimeout(wait);wait=setTimeout(()=>{
  if(state.step>=2)return

@@ -28,3 +28,13 @@ for(let type=1;type<=20;type++)test('유형 '+type+' 정답 및 오답',()=>{
  }
  assert(validate(row));assert(grade(q,right));assert(!grade(q,wrong));assert(!grade(q,null))
 })
+test('관련 글은 각 글의 문단을 기준으로 어휘를 검사하고 빈 글을 거절함',()=>{
+ const row=sample()
+ const item={outlet:'동아일보',url:'https://www.donga.com/news/sample',kind:'context',title:'예시',reason:'예시 배경',date:'2026-01-01',paragraphs:['가상의 배경 설명입니다.'],terms:[{p:1,word:'배경',meaning:'어떤 일과 관련된 상황'}]}
+ row.data.related.push(item)
+ assert(validate(row))
+ item.terms[0].p=2
+ assert.throws(()=>validate(row))
+ item.paragraphs=[]
+ assert.throws(()=>validate(row))
+})
