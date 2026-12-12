@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f8f1e1">
+<title>연서일보</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script></head>
+<body>
+<main>
+<header><button id="home" aria-label="연서일보 첫 화면"><span class="seal" aria-hidden="true">日</span>연서일보</button>
+<div id="account" hidden><button id="back" hidden>목록으로</button><button id="logout">로그아웃</button></div></header>
+<div id="notice" role="status" hidden></div>
+<section id="login"><div class="friends"><i class="cat news"></i><i class="cat wave"></i></div>
+<h1>오늘의 신문이 왔어요</h1><p id="message">로그인을 확인하고 있어요.</p>
+<button class="primary" id="google" hidden>Google 계정으로 열기</button><button id="retry" hidden>다시 시도</button></section>
+<section id="shelf" hidden></section><article hidden></article>
+</main>
+<aside id="definition" aria-live="polite" hidden></aside>
+</body></html>

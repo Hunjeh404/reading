@@ -1,0 +1,6 @@
+.env*
+*.private.*
+private*
+articles/
+node_modules/
+.vercel/
