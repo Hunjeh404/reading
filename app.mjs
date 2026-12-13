@@ -151,7 +151,7 @@ function renderShelf(){
  home.innerHTML=`<div class="attendance"><div class="month row between"><div><div class="row"><button id="prev" aria-label="이전 달">‹</button><h2>${year}년 ${m}월 출석부</h2><button id="next" aria-label="다음 달" ${month>=today.slice(0,7)?'disabled':''}>›</button></div>
  <div class="meta">출석 <b>${stamps.size}일</b>　읽은 기사 <b>${done.length}편</b></div></div><i class="cat" aria-label="도장 찍는 훈제"></i></div>
  <div class="calendar">${calendar}</div></div><div class="listhead"><h2>우리 집 기사 목록</h2><i class="cat wave" aria-label="신문을 든 연어"></i></div>`+
- (list.map(r=>{const v=records[r.id],done=v?.finished_at;return `<button class="entry ${done?'done':''}" data-id="${r.id}"><span class="status">${done?'읽음':v?'읽는 중':'안 읽음'}</span><span><b>${escape(r.title)}</b><small>제${r.id}호　${escape(r.outlet)} · ${dateText(r.reported)}</small></span><span class="arrow">›</span></button>`}).join('')||'<p class="empty">첫 신문을 기다리고 있어요.</p>')
+ (list.map(r=>{const v=records[r.id],done=v?.finished_at;return `<button class="entry ${done?'done':''}" data-id="${r.id}"><span class="status">${done?'읽음':v?'읽는 중':'안 읽음'}</span><span><b>${escape(r.title)}</b><small>${escape(r.outlet)} · ${dateText(r.reported)}</small></span><span class="arrow">›</span></button>`}).join('')||'<p class="empty">첫 신문을 기다리고 있어요.</p>')
  const shift=n=>{month=day(new Date(Date.UTC(year,m-1+n,1))).slice(0,7);renderShelf()}
  $('#prev').onclick=()=>shift(-1);$('#next').onclick=()=>shift(1)
  all('.entry').forEach(b=>b.onclick=()=>location.hash='read/'+b.dataset.id)
@@ -190,7 +190,7 @@ function renderBody(story,d){
 }
 function showArticle(r){
  const d=r.data,rec=records[r.id],state=structuredClone(rec?.state||{step:0,p:0,answers:[]})
- article.innerHTML=`<div class="tools"><span>제${r.id}호</span><button id="size">글자 크게</button></div><h1>${escape(r.title)}</h1>
+ article.innerHTML=`<div class="tools"><button id="size">글자 크게</button></div><h1>${escape(r.title)}</h1>
  <div class="byline"><span>${escape(r.outlet)}${d.author?' · '+escape(d.author):''}　${dateText(r.reported)}</span></div>
  <div class="story"></div><section class="related" hidden></section><section class="quiz" id="quiz"></section>`
  const story=$('.story')
