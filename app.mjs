@@ -1,6 +1,7 @@
+import {stampDay} from './stamp.mjs'
 import {createClient} from './vendor/auth.js'
 import {day,ranges,safeUrl,hosts} from './core.mjs'
-import {startQuiz} from './quiz.mjs?v=readers6'
+import {startQuiz} from './quiz.mjs?v=stamp7'
 const sb=createClient('https://rxzqlopkrlftbkzxrqmd.supabase.co','sb_publishable_bclbp7IfVuBQpzEFB-yJ5w_LhzyO0yo',{auth:{flowType:'pkce',storageKey:'reading-family-v1'}})
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -8,6 +9,19 @@ const home=$('#shelf'),article=$('article'),notice=$('#notice'),pop=$('#definiti
 const paw='<svg class="paw" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="6" cy="17" rx="4" ry="5.5"/><ellipse cx="15" cy="9" rx="4" ry="6"/><ellipse cx="25" cy="9" rx="4" ry="6"/><ellipse cx="34" cy="17" rx="4" ry="5.5"/><path d="M20 16C14 16 5 27 8 33S16 34 20 34 30 39 32 33 26 16 20 16"/></svg>'
 let month=day(new Date()).slice(0,7),issues=[],records={},active=null,chain=Promise.resolve(),sessionId=null,cleanup=()=>{},serial=0
 const pending=new Map()
+let stampDate=null,returnTimer
+function cancelStamp(){
+ clearTimeout(returnTimer)
+ stampDate=null
+}
+function completed(id,finishedAt){
+ stampDate=day(new Date(finishedAt))
+ if(active===null)return
+ clearTimeout(returnTimer)
+ returnTimer=setTimeout(()=>{
+  if(active===id&&stampDate)goHome()
+ },2000)
+}
 const readers=$('#readers')
 const names={dad:'아빠',mom:'엄마',child:'연서'}
 const newLibrary=()=>({dad:{},mom:{},child:{}})
@@ -27,7 +41,7 @@ readers.onclick=()=>{
  if(!sessionId||!parentRole)return
  const next=profile==='child'?parentRole:'child'
  // A switch must never implicitly open an article in the next person's name.
- cleanup();cleanup=()=>{};closeWord();serial++
+ cancelStamp();cleanup();cleanup=()=>{};closeWord();serial++
  history.replaceState(null,'',location.pathname)
  selectProfile(next)
  try{localStorage.setItem(profileStore(),next)}catch{}
@@ -39,7 +53,7 @@ function notify(message,act){
  if(act){const b=document.createElement('button');b.textContent='다시 시도';b.onclick=act;notice.append(b)}
 }
 function reset(){
- serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;parentRole=null;home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
+ cancelStamp();serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;parentRole=null;home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
  home.hidden=article.hidden=$('#account').hidden=true;$('#login').hidden=false;notify('')
 }
 async function leave(){
@@ -111,6 +125,7 @@ function queue(id,state,reader=profile){
  pending.delete(key);generation++;library[reader][id]=data
  if(!pending.size)notify('')
  if(reader!==profile)return
+ if(copy.step===2&&data.finished_at&&(active===null||active===id))completed(id,data.finished_at)
  if(active===null)renderShelf()
  }catch{if(sessionId===who&&pending.get(key)===job)notify('아직 저장하지 못했어요. 창을 닫기 전에 다시 시도해 주세요.',retry)}
  }
@@ -121,22 +136,26 @@ window.addEventListener('online',retry)
 window.addEventListener('beforeunload',e=>{if(pending.size){e.preventDefault();e.returnValue=true}})
 sb.auth.onAuthStateChange((event,s)=>{if(sessionId&&(event==='SIGNED_OUT'||s?.user.id!==sessionId)){reset();location.reload()}})
 function renderShelf(){
+ const landing=stampDate
+ cancelStamp()
+ if(landing)month=landing.slice(0,7)
  const today=day(new Date()),[year,m]=month.split('-').map(Number)
  const done=Object.values(records).filter(r=>r.finished_at).map(r=>day(new Date(r.finished_at))).filter(d=>d.startsWith(month)),stamps=new Set(done)
  const start=new Date(year,m-1,1).getDay(),days=new Date(year,m,0).getDate()
  let calendar=[...'일월화수목금토'].map(x=>'<strong>'+x+'</strong>').join('')
  for(let i=0;i<Math.ceil((start+days)/7)*7;i++){
  const n=i-start+1,d=month+'-'+String(n).padStart(2,'0'),mark=stamps.has(d)
- calendar+=n>0&&n<=days?'<span aria-label="'+n+'일'+(mark?' 출석':'')+'" class="'+(d===today?'today ':'')+(mark?'marked':'')+'">'+n+(mark?paw:'')+'</span>':'<span></span>'
+ calendar+=n>0&&n<=days?'<span data-date="'+d+'" aria-label="'+n+'일'+(mark?' 출석':'')+'" class="'+(d===today?'today ':'')+(mark?'marked':'')+'">'+n+(mark?paw:'')+'</span>':'<span></span>'
  }
  const list=[...issues].sort((a,b)=>Number(!!records[a.id]?.finished_at)-Number(!!records[b.id]?.finished_at)||b.reported.localeCompare(a.reported)||b.id-a.id)
- home.innerHTML=`<div class="month row between"><div><div class="row"><button id="prev" aria-label="이전 달">‹</button><h2>${year}년 ${m}월 출석부</h2><button id="next" aria-label="다음 달" ${month>=today.slice(0,7)?'disabled':''}>›</button></div>
+ home.innerHTML=`<div class="attendance"><div class="month row between"><div><div class="row"><button id="prev" aria-label="이전 달">‹</button><h2>${year}년 ${m}월 출석부</h2><button id="next" aria-label="다음 달" ${month>=today.slice(0,7)?'disabled':''}>›</button></div>
  <div class="meta">출석 <b>${stamps.size}일</b>　읽은 기사 <b>${done.length}편</b></div></div><i class="cat" aria-label="도장 찍는 훈제"></i></div>
- <div class="calendar">${calendar}</div><div class="listhead"><h2>우리 집 기사 목록</h2><i class="cat wave" aria-label="신문을 든 연어"></i></div>`+
+ <div class="calendar">${calendar}</div></div><div class="listhead"><h2>우리 집 기사 목록</h2><i class="cat wave" aria-label="신문을 든 연어"></i></div>`+
  (list.map(r=>{const v=records[r.id],done=v?.finished_at;return `<button class="entry ${done?'done':''}" data-id="${r.id}"><span class="status">${done?'읽음':v?'읽는 중':'안 읽음'}</span><span><b>${escape(r.title)}</b><small>제${r.id}호　${escape(r.outlet)} · ${dateText(r.reported)}</small></span><span class="arrow">›</span></button>`}).join('')||'<p class="empty">첫 신문을 기다리고 있어요.</p>')
  const shift=n=>{month=day(new Date(Date.UTC(year,m-1+n,1))).slice(0,7);renderShelf()}
  $('#prev').onclick=()=>shift(-1);$('#next').onclick=()=>shift(1)
  all('.entry').forEach(b=>b.onclick=()=>location.hash='read/'+b.dataset.id)
+ if(landing)stampDay(home,landing)
 }
 let term=null,locked=false,timer
 function closeWord(){clearTimeout(timer);term?.setAttribute('aria-expanded','false');term=null;locked=false;pop.hidden=true;pop.replaceChildren()}
@@ -230,6 +249,7 @@ async function route(){
  active=issues.some(r=>r.id===id)?id:null
  article.hidden=$('#back').hidden=!active;home.hidden=!!active;window.scrollTo(0,0)
  if(!active){renderShelf();return}
+ cancelStamp()
  article.textContent='신문을 펼치고 있어요.'
  const {data,error}=await sb.from('reading_issues').select('*').eq('id',id).single()
  if(stamp!==serial)return

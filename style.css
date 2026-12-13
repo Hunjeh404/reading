@@ -121,3 +121,9 @@ h1,h2,.entry b{color:var(--classic)}
 #readers span{display:grid;place-items:center}
 #readers:hover{border-color:var(--classic)}
 #readers svg{color:var(--classic);margin:0 1px}
+
+/* Keep the full-size stamp clear of the calendar's normal clipping. */
+.attendance.stamping{position:relative;z-index:3;isolation:isolate}
+.stamping .calendar{overflow:visible}
+.stamping .landing{z-index:4}
+.stamping .landing .paw{pointer-events:none;transform-origin:center;overflow:visible}

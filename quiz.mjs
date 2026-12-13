@@ -39,7 +39,7 @@ export function startQuiz({root,d,state,save,escape:E,paw,goHome}){
  }
  function draw(){
   if(state.step===2){
-   root.innerHTML='<div class="complete"><i class="cat happy"></i><h2>'+paw+' 두 문제 모두 맞혔어요</h2><button id="return" class="primary">목록으로</button></div>'
+   root.innerHTML='<div class="complete"><i class="cat happy"></i><h2>'+paw+' 두 문제 모두 맞혔어요</h2><p>'+E(d.questions[1].why)+'</p><button id="return" class="primary">목록으로</button></div>'
    $('#return').onclick=goHome;return
   }
   const q=question(),m=mode(q.type)
@@ -62,7 +62,7 @@ export function startQuiz({root,d,state,save,escape:E,paw,goHome}){
     if(won){won=false;hint=false;selected=null;why='';state.step++;draw();save();root.scrollIntoView({block:'start'});return}
     won=grade(q,v);hint=false;why=won?'맞았어요. '+q.why:q.hint
     if(won&&state.step===1){
-     state.step=2;draw();const p=document.createElement('p');p.textContent=q.why;$('#return').before(p);save();root.scrollIntoView({block:'nearest'});return
+     state.step=2;draw();save();root.scrollIntoView({block:'nearest'});return
     }
     draw();$('.feedback').scrollIntoView({block:'nearest'});return
   }
