@@ -151,18 +151,23 @@ function retry(){for(const job of [...pending.values()])queue(job.id,job.state,j
 window.addEventListener('online',retry)
 window.addEventListener('beforeunload',e=>{if(pending.size){e.preventDefault();e.returnValue=true}})
 sb.auth.onAuthStateChange((event,s)=>{if(sessionId&&(event==='SIGNED_OUT'||s?.user.id!==sessionId)){reset();location.reload()}})
+function calendarCells(ym,stamps){
+ const today=day(new Date()),[year,m]=ym.split('-').map(Number)
+ const start=new Date(year,m-1,1).getDay(),days=new Date(year,m,0).getDate()
+ let calendar=[...'일월화수목금토'].map(x=>'<strong>'+x+'</strong>').join('')
+ for(let i=0;i<Math.ceil((start+days)/7)*7;i++){
+ const n=i-start+1,d=ym+'-'+String(n).padStart(2,'0'),mark=stamps.has(d)
+ calendar+=n>0&&n<=days?'<span data-date="'+d+'" aria-label="'+n+'일'+(mark?' 출석':'')+'" class="'+(d===today?'today ':'')+(mark?'marked':'')+'">'+n+(mark?paw:'')+'</span>':'<span></span>'
+ }
+ return calendar
+}
 function renderShelf(){
  const landing=stampDate
  cancelStamp()
  if(landing)month=landing.slice(0,7)
  const today=day(new Date()),[year,m]=month.split('-').map(Number)
  const done=Object.values(records).filter(r=>r.finished_at).map(r=>day(new Date(r.finished_at))).filter(d=>d.startsWith(month)),stamps=new Set(done)
- const start=new Date(year,m-1,1).getDay(),days=new Date(year,m,0).getDate()
- let calendar=[...'일월화수목금토'].map(x=>'<strong>'+x+'</strong>').join('')
- for(let i=0;i<Math.ceil((start+days)/7)*7;i++){
- const n=i-start+1,d=month+'-'+String(n).padStart(2,'0'),mark=stamps.has(d)
- calendar+=n>0&&n<=days?'<span data-date="'+d+'" aria-label="'+n+'일'+(mark?' 출석':'')+'" class="'+(d===today?'today ':'')+(mark?'marked':'')+'">'+n+(mark?paw:'')+'</span>':'<span></span>'
- }
+ const calendar=calendarCells(month,stamps)
  const list=[...issues].sort((a,b)=>Number(!!records[a.id]?.finished_at)-Number(!!records[b.id]?.finished_at)||b.reported.localeCompare(a.reported)||b.id-a.id)
  home.innerHTML=`<div class="attendance"><div class="month row between"><div><div class="row"><button id="prev" aria-label="이전 달">‹</button><h2>${year}년 ${m}월 출석부</h2><button id="next" aria-label="다음 달" ${month>=today.slice(0,7)?'disabled':''}>›</button></div>
  <div class="meta">출석 <b>${stamps.size}일</b>　읽은 기사 <b>${done.length}편</b></div></div><i class="cat" aria-label="도장 찍는 훈제"></i></div>
@@ -260,8 +265,8 @@ function renderRecords(){
  const thisMonth=day(new Date()).slice(0,7),list=[...issues].sort((a,b)=>b.reported.localeCompare(a.reported)||b.id-a.id)
  board.innerHTML='<h2 class="boardhead">학습기록</h2>'+[...(parentRole?[{name:names.child,records:library.child}]:[]),...watched].map(k=>{
   const done=Object.values(k.records).filter(r=>r.finished_at)
-  const days=new Set(done.map(r=>day(new Date(r.finished_at))).filter(d=>d.startsWith(thisMonth))).size
-  return `<section class="kid"><div class="listhead"><h2>${escape(k.name)}</h2></div><div class="meta">이번 달 출석 <b>${days}일</b>　지금까지 읽은 기사 <b>${done.length}편</b></div>`+
+  const stamps=new Set(done.map(r=>day(new Date(r.finished_at))).filter(d=>d.startsWith(thisMonth)))
+  return `<section class="kid"><div class="listhead"><h2>${escape(k.name)}</h2></div><div class="meta">이번 달 출석 <b>${stamps.size}일</b>　지금까지 읽은 기사 <b>${done.length}편</b></div><div class="calendar">${calendarCells(thisMonth,stamps)}</div>`+
   list.map(r=>{const v=k.records[r.id],end=v?.finished_at;return `<div class="entry ${end?'done':''}"><span class="status">${end?'읽음':v?'읽는 중':'안 읽음'}</span><span><b>${escape(r.title)}</b><small>${escape(r.outlet)} · ${dateText(r.reported)}${end?'　'+dateText(day(new Date(end)))+' 완료':''}</small></span></div>`}).join('')+'</section>'
  }).join('')
 }
