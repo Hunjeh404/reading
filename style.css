@@ -127,3 +127,9 @@ h1,h2,.entry b{color:var(--classic)}
 .stamping .calendar{overflow:visible}
 .stamping .landing{z-index:4}
 .stamping .landing .paw{pointer-events:none;transform-origin:center;overflow:visible}
+
+/* Parent records */
+#recordsBtn{margin-right:16px;color:var(--classic)}
+.boardhead{text-align:center;padding:18px 0 4px}
+.kid{margin-top:18px}.kid .meta{padding:8px 0 4px}.kid .entry{cursor:default}.kid .entry:hover{background:none}
+@media(max-width:765px){#recordsBtn{margin-right:9px}}

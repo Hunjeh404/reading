@@ -5,7 +5,7 @@ import {startQuiz} from './quiz.mjs?v=stamp7'
 const sb=createClient('https://rxzqlopkrlftbkzxrqmd.supabase.co','sb_publishable_bclbp7IfVuBQpzEFB-yJ5w_LhzyO0yo',{auth:{flowType:'pkce',storageKey:'reading-family-v1'}})
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-const home=$('#shelf'),article=$('article'),notice=$('#notice'),pop=$('#definition')
+const home=$('#shelf'),article=$('article'),notice=$('#notice'),pop=$('#definition'),board=$('#records')
 const paw='<svg class="paw" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="6" cy="17" rx="4" ry="5.5"/><ellipse cx="15" cy="9" rx="4" ry="6"/><ellipse cx="25" cy="9" rx="4" ry="6"/><ellipse cx="34" cy="17" rx="4" ry="5.5"/><path d="M20 16C14 16 5 27 8 33S16 34 20 34 30 39 32 33 26 16 20 16"/></svg>'
 let month=day(new Date()).slice(0,7),issues=[],records={},active=null,chain=Promise.resolve(),sessionId=null,cleanup=()=>{},serial=0
 const pending=new Map()
@@ -24,8 +24,8 @@ function completed(id,finishedAt){
 }
 const readers=$('#readers')
 const names={dad:'아빠',mom:'엄마',child:'연서'}
-const newLibrary=()=>({dad:{},mom:{},child:{}})
-let library=newLibrary(),profile='child',parentRole=null,generation=0
+const newLibrary=()=>({dad:{},mom:{},child:{},kid:{}})
+let library=newLibrary(),profile='child',parentRole=null,kidId=null,watched=[],generation=0
 const profileStore=()=>'reading:selected-reader:v2:'+parentRole
 function selectProfile(id){
  profile=id===parentRole?id:'child'
@@ -53,8 +53,8 @@ function notify(message,act){
  if(act){const b=document.createElement('button');b.textContent='다시 시도';b.onclick=act;notice.append(b)}
 }
 function reset(){
- cancelStamp();serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;parentRole=null;home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
- home.hidden=article.hidden=$('#account').hidden=true;$('#login').hidden=false;notify('')
+ cancelStamp();serial++;generation++;cleanup();closeWord();pending.clear();library=newLibrary();readers.hidden=true;parentRole=null;kidId=null;watched=[];$('#parentLabel').hidden=readers.disabled=false;readers.querySelector('svg').removeAttribute('hidden');$('#childLabel').textContent=names.child;readers.removeAttribute('title');home.replaceChildren();article.replaceChildren();records={};issues=[];active=null;sessionId=null
+ home.hidden=article.hidden=board.hidden=$('#account').hidden=true;$('#login').hidden=false;notify('')
 }
 async function leave(){
  try{localStorage.removeItem(profileStore())}catch{}
@@ -79,14 +79,23 @@ async function init(){
  if(location.search||location.hash.includes('error='))history.replaceState(null,'',location.pathname)
  if(!data.session){$('#message').textContent=failed?'로그인이 취소됐어요. 다시 시도해 주세요.':'가족 계정으로 로그인해 주세요.';$('#google').hidden=false;return}
  sessionId=data.session.user.id
- const access=await sb.from('reading_access').select('uid,parent_profile').eq('uid',sessionId)
+ const access=await sb.from('reading_access').select('uid,parent_profile,child').eq('uid',sessionId)
  if(access.error)throw access.error
  if(access.data.length!==1){await leave();$('#message').textContent='등록된 가족 계정으로만 읽을 수 있어요.';return}
- parentRole=access.data[0].parent_profile
- if(!['dad','mom'].includes(parentRole))throw Error('profile')
- let preferred
- try{preferred=localStorage.getItem(profileStore())}catch{}
- selectProfile(preferred)
+ parentRole=access.data[0].parent_profile;kidId=access.data[0].child
+ if(kidId){
+  // A child's own account reads only as that child.
+  const kid=await sb.from('reading_kids').select('name').eq('id',kidId).single()
+  if(kid.error)throw kid.error
+  names.kid=kid.data.name;profile='kid';records=library.kid
+  $('#parentLabel').hidden=readers.disabled=true;readers.querySelector('svg').setAttribute('hidden','')
+  $('#childLabel').textContent=names.kid;$('#childLabel').classList.add('selected');readers.setAttribute('aria-label','현재 '+names.kid)
+ }else{
+  if(!['dad','mom'].includes(parentRole))throw Error('profile')
+  let preferred
+  try{preferred=localStorage.getItem(profileStore())}catch{}
+  selectProfile(preferred)
+ }
  await refresh()
  readers.hidden=false
  $('#login').hidden=true;$('#account').hidden=false
@@ -95,18 +104,23 @@ async function init(){
 }
 async function refresh(){
  const who=sessionId,version=generation
- const [a,b,c]=await Promise.all([sb.from('reading_issues').select('id,title,reported,available,outlet'),sb.from('reading_progress').select('*'),sb.from('reading_parent_progress').select('*').eq('profile',parentRole)])
- if(!who||who!==sessionId||a.error||b.error||c.error)throw Error('load')
+ const issueRows=sb.from('reading_issues').select('id,title,reported,available,outlet')
+ const res=await Promise.all(kidId?[issueRows,sb.from('reading_kid_progress').select('*').eq('child',kidId)]:[issueRows,sb.from('reading_progress').select('*'),sb.from('reading_parent_progress').select('*').eq('profile',parentRole),sb.from('reading_watch').select('child,reading_kids(name)'),sb.from('reading_kid_progress').select('*')])
+ if(!who||who!==sessionId||res.some(r=>r.error))throw Error('load')
  if(version!==generation)return
- issues=a.data
+ issues=res[0].data
  const fresh=newLibrary()
- for(const row of b.data)fresh.child[row.issue]=row
- for(const row of c.data)if(row.profile===parentRole)fresh[parentRole][row.issue]=row
+ if(kidId)for(const row of res[1].data){if(row.child===kidId)fresh.kid[row.issue]=row}
+ else{
+  for(const row of res[1].data)fresh.child[row.issue]=row
+  for(const row of res[2].data)if(row.profile===parentRole)fresh[parentRole][row.issue]=row
+  watched=res[3].data.map(w=>({name:w.reading_kids.name,records:Object.fromEntries(res[4].data.filter(r=>r.child===w.child).map(r=>[r.issue,r]))}))
+ }
  for(const {reader,id} of pending.values())fresh[reader][id]=library[reader][id]
  library=fresh;records=library[profile]
 }
 function queue(id,state,reader=profile){
- if(reader!=='child'&&reader!==parentRole)return
+ if(kidId?reader!=='kid':reader!=='child'&&reader!==parentRole)return
  const who=sessionId,copy=structuredClone(state),key=reader+':'+id
  const job={reader,id,state:copy}
  generation++
@@ -115,11 +129,11 @@ function queue(id,state,reader=profile){
  async function save(){
  if(sessionId!==who||pending.get(key)!==job)return
  try{
- const child=reader==='child'
+ const child=reader==='child',kid=reader==='kid'
  const payload={issue:id,state:copy}
- if(!child)payload.profile=reader
- const {data,error}=await sb.from(child?'reading_progress':'reading_parent_progress')
-   .upsert(payload,{onConflict:child?'issue':'profile,issue'}).select().single()
+ if(kid)payload.child=kidId;else if(!child)payload.profile=reader
+ const {data,error}=await sb.from(kid?'reading_kid_progress':child?'reading_progress':'reading_parent_progress')
+   .upsert(payload,{onConflict:kid?'child,issue':child?'issue':'profile,issue'}).select().single()
  if(error)throw error
  if(who!==sessionId||pending.get(key)!==job)return
  pending.delete(key);generation++;library[reader][id]=data
@@ -240,14 +254,31 @@ function showArticle(r){
  if(state.step===1||state.answers[0]&&state.step===0)$('#quiz').scrollIntoView()
  else if(state.step===0&&state.p)ps[state.p]?.scrollIntoView()
 }
+function renderRecords(){
+ const thisMonth=day(new Date()).slice(0,7),list=[...issues].sort((a,b)=>b.reported.localeCompare(a.reported)||b.id-a.id)
+ board.innerHTML='<h2 class="boardhead">학습기록</h2>'+[{name:names.child,records:library.child},...watched].map(k=>{
+  const done=Object.values(k.records).filter(r=>r.finished_at)
+  const days=new Set(done.map(r=>day(new Date(r.finished_at))).filter(d=>d.startsWith(thisMonth))).size
+  return `<section class="kid"><div class="listhead"><h2>${escape(k.name)}</h2></div><div class="meta">이번 달 출석 <b>${days}일</b>　지금까지 읽은 기사 <b>${done.length}편</b></div>`+
+  list.map(r=>{const v=k.records[r.id],end=v?.finished_at;return `<div class="entry ${end?'done':''}"><span class="status">${end?'읽음':v?'읽는 중':'안 읽음'}</span><span><b>${escape(r.title)}</b><small>${escape(r.outlet)} · ${dateText(r.reported)}${end?'　'+dateText(day(new Date(end)))+' 완료':''}</small></span></div>`}).join('')+'</section>'
+ }).join('')
+}
 function goHome(){if(location.hash)location.hash='';else if(sessionId)route()}
 $('#home').onclick=$('#back').onclick=goHome
+$('#recordsBtn').onclick=()=>location.hash='records'
 async function route(){
  if(!sessionId||!$('#login').hidden)return
- cleanup();closeWord();article.replaceChildren();const stamp=++serial
+ cleanup();closeWord();article.replaceChildren();board.replaceChildren();const stamp=++serial
  const id=Number(location.hash.match(/^#read\/(\d+)$/)?.[1])
  active=issues.some(r=>r.id===id)?id:null
- article.hidden=$('#back').hidden=!active;home.hidden=!!active;window.scrollTo(0,0)
+ const viewing=!kidId&&!active&&location.hash==='#records'
+ article.hidden=!active;$('#back').hidden=!active&&!viewing;home.hidden=!!active||viewing;board.hidden=!viewing;$('#recordsBtn').hidden=!!kidId||!!active||viewing;window.scrollTo(0,0)
+ if(viewing){
+  cancelStamp();board.textContent='기록을 불러오고 있어요.'
+  try{await refresh()}catch{if(stamp===serial)board.textContent='기록을 불러오지 못했어요. 다시 시도해 주세요.';return}
+  if(stamp===serial)renderRecords()
+  return
+ }
  if(!active){renderShelf();return}
  cancelStamp()
  article.textContent='신문을 펼치고 있어요.'
@@ -258,7 +289,7 @@ async function route(){
 }
 window.addEventListener('hashchange',route)
 document.addEventListener('visibilitychange',async()=>{
- if(document.hidden||!sessionId||active||!$('#login').hidden)return
+ if(document.hidden||!sessionId||active||!board.hidden||!$('#login').hidden)return
  try{await refresh();if(!active)renderShelf()}catch{notify('목록을 새로 불러오지 못했어요.',()=>location.reload())}
 })
 init()
