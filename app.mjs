@@ -24,7 +24,7 @@ function completed(id,finishedAt){
 }
 const readers=$('#readers')
 const names={dad:'아빠',mom:'엄마',child:'연서'}
-const newLibrary=()=>({dad:{},mom:{},child:{},kid:{}})
+const newLibrary=()=>({dad:{},mom:{},child:{},kid:{},watch:{}})
 let library=newLibrary(),profile='child',parentRole=null,kidId=null,watched=[],generation=0
 const profileStore=()=>'reading:selected-reader:v2:'+parentRole
 function selectProfile(id){
@@ -90,14 +90,16 @@ async function init(){
   names.kid=kid.data.name;profile='kid';records=library.kid
   $('#parentLabel').hidden=readers.disabled=true;readers.querySelector('svg').setAttribute('hidden','')
   $('#childLabel').textContent=names.kid;$('#childLabel').classList.add('selected');readers.setAttribute('aria-label','현재 '+names.kid)
- }else{
+ }else if(parentRole){
   if(!['dad','mom'].includes(parentRole))throw Error('profile')
   let preferred
   try{preferred=localStorage.getItem(profileStore())}catch{}
   selectProfile(preferred)
- }
+ }else profile='watch'
  await refresh()
- readers.hidden=false
+ // An account with neither role may only look at the children it is linked to.
+ if(!kidId&&!parentRole&&!watched.length)throw Error('profile')
+ readers.hidden=!kidId&&!parentRole
  $('#login').hidden=true;$('#account').hidden=false
  route()
  }catch{reset();$('#message').textContent='신문을 불러오지 못했어요. 연결을 확인해 주세요.';$('#retry').hidden=$('#google').hidden=false}
@@ -105,7 +107,7 @@ async function init(){
 async function refresh(){
  const who=sessionId,version=generation
  const issueRows=sb.from('reading_issues').select('id,title,reported,available,outlet')
- const res=await Promise.all(kidId?[issueRows,sb.from('reading_kid_progress').select('*').eq('child',kidId)]:[issueRows,sb.from('reading_progress').select('*'),sb.from('reading_parent_progress').select('*').eq('profile',parentRole),sb.from('reading_watch').select('child,reading_kids(name)'),sb.from('reading_kid_progress').select('*')])
+ const res=await Promise.all(kidId?[issueRows,sb.from('reading_kid_progress').select('*').eq('child',kidId)]:[issueRows,parentRole?sb.from('reading_progress').select('*'):{data:[]},parentRole?sb.from('reading_parent_progress').select('*').eq('profile',parentRole):{data:[]},sb.from('reading_watch').select('child,reading_kids(name)'),sb.from('reading_kid_progress').select('*')])
  if(!who||who!==sessionId||res.some(r=>r.error))throw Error('load')
  if(version!==generation)return
  issues=res[0].data
@@ -256,7 +258,7 @@ function showArticle(r){
 }
 function renderRecords(){
  const thisMonth=day(new Date()).slice(0,7),list=[...issues].sort((a,b)=>b.reported.localeCompare(a.reported)||b.id-a.id)
- board.innerHTML='<h2 class="boardhead">학습기록</h2>'+[{name:names.child,records:library.child},...watched].map(k=>{
+ board.innerHTML='<h2 class="boardhead">학습기록</h2>'+[...(parentRole?[{name:names.child,records:library.child}]:[]),...watched].map(k=>{
   const done=Object.values(k.records).filter(r=>r.finished_at)
   const days=new Set(done.map(r=>day(new Date(r.finished_at))).filter(d=>d.startsWith(thisMonth))).size
   return `<section class="kid"><div class="listhead"><h2>${escape(k.name)}</h2></div><div class="meta">이번 달 출석 <b>${days}일</b>　지금까지 읽은 기사 <b>${done.length}편</b></div>`+
@@ -270,9 +272,9 @@ async function route(){
  if(!sessionId||!$('#login').hidden)return
  cleanup();closeWord();article.replaceChildren();board.replaceChildren();const stamp=++serial
  const id=Number(location.hash.match(/^#read\/(\d+)$/)?.[1])
- active=issues.some(r=>r.id===id)?id:null
- const viewing=!kidId&&!active&&location.hash==='#records'
- article.hidden=!active;$('#back').hidden=!active&&!viewing;home.hidden=!!active||viewing;board.hidden=!viewing;$('#recordsBtn').hidden=!!kidId||!!active||viewing;window.scrollTo(0,0)
+ active=(kidId||parentRole)&&issues.some(r=>r.id===id)?id:null
+ const viewing=!kidId&&!active&&(location.hash==='#records'||!parentRole)
+ article.hidden=!active;$('#back').hidden=!active&&(!viewing||!parentRole);home.hidden=!!active||viewing;board.hidden=!viewing;$('#recordsBtn').hidden=!!kidId||!!active||viewing;window.scrollTo(0,0)
  if(viewing){
   cancelStamp();board.textContent='기록을 불러오고 있어요.'
   try{await refresh()}catch{if(stamp===serial)board.textContent='기록을 불러오지 못했어요. 다시 시도해 주세요.';return}
